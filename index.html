@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>英文單字測驗</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f7fafc;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div id="app" class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-2xl">
+        <!-- 檔案上傳區塊 -->
+        <div id="upload-section" class="flex flex-col items-center space-y-4 text-center">
+            <h1 class="text-3xl font-bold text-gray-800">英文單字測驗</h1>
+            <p class="text-lg text-gray-600">請上傳一個包含中文與英文單字的 CSV 檔案，<br>或不選擇檔案直接開始測驗。</p>
+            <input type="file" id="excelFile" accept=".csv" class="block w-full text-sm text-gray-500
+                file:mr-4 file:py-2 file:px-4
+                file:rounded-full file:border-0
+                file:text-sm file:font-semibold
+                file:bg-blue-50 file:text-blue-700
+                hover:file:bg-blue-100 cursor-pointer">
+            <button id="startButton" class="w-full px-6 py-3 bg-blue-600 text-white font-bold text-lg rounded-full shadow-lg hover:bg-blue-700 transition duration-300 transform hover:scale-105">開始測驗</button>
+            <div id="uploadStatus" class="text-sm text-gray-500 mt-2"></div>
+        </div>
+
+        <!-- 測驗區塊 -->
+        <div id="quiz-section" class="hidden flex flex-col items-center space-y-6">
+            <div class="w-full">
+                <div class="text-center text-lg text-gray-600">
+                    <span id="currentQuestion">1</span> / 30
+                </div>
+                <div class="w-full h-2 bg-gray-200 rounded-full mt-2 overflow-hidden">
+                    <div id="progressBar" class="h-full bg-blue-500 transition-all duration-300" style="width: 0%;"></div>
+                </div>
+            </div>
+            
+            <div class="flex items-center justify-center space-x-4 mt-4">
+                <h2 id="wordToSpell" class="text-5xl font-extrabold text-gray-900"></h2>
+                <button id="pronounceButton" class="bg-blue-200 text-blue-800 p-3 rounded-full shadow-lg hover:bg-blue-300 transition duration-300 transform hover:scale-110 focus:outline-none">
+                    <span class="text-2xl">🔊</span>
+                </button>
+            </div>
+            
+            <input type="text" id="userInput" class="w-full p-4 text-center text-2xl border-2 border-gray-300 rounded-xl focus:outline-none focus:ring-4 focus:ring-blue-500 focus:border-blue-500 transition duration-200" placeholder="請輸入英文單字" autocomplete="off">
+            
+            <button id="submitButton" class="w-full px-6 py-4 bg-green-600 text-white font-bold text-xl rounded-full shadow-lg hover:bg-green-700 transition duration-300 transform hover:scale-105">送出答案</button>
+            
+            <div id="feedback" class="text-sm text-gray-500 mt-2"></div>
+        </div>
+
+        <!-- 成績區塊 -->
+        <div id="score-section" class="hidden flex flex-col items-center space-y-6 text-center">
+            <h2 class="text-4xl font-bold text-gray-800">測驗完成！</h2>
+            <div id="scoreDisplay" class="text-6xl font-extrabold text-blue-600"></div>
+            <p class="text-lg text-gray-600">以下是您的答題詳情：</p>
+            
+            <div id="resultsList" class="w-full text-left bg-gray-50 p-6 rounded-xl overflow-y-auto max-h-80 shadow-inner"></div>
+
+            <button id="restartButton" class="w-full px-6 py-4 bg-blue-600 text-white font-bold text-xl rounded-full shadow-lg hover:bg-blue-700 transition duration-300 transform hover:scale-105">重新測驗</button>
+        </div>
+    </div>
+
+    <script>
+        // DOM 元素引用
+        const uploadSection = document.getElementById('upload-section');
+        const quizSection = document.getElementById('quiz-section');
+        const scoreSection = document.getElementById('score-section');
+        const excelFile = document.getElementById('excelFile');
+        const startButton = document.getElementById('startButton');
+        const uploadStatus = document.getElementById('uploadStatus');
+        const wordToSpell = document.getElementById('wordToSpell');
+        const userInput = document.getElementById('userInput');
+        const submitButton = document.getElementById('submitButton');
+        const currentQuestionSpan = document.getElementById('currentQuestion');
+        const progressBar = document.getElementById('progressBar');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const resultsList = document.getElementById('resultsList');
+        const restartButton = document.getElementById('restartButton');
+        const pronounceButton = document.getElementById('pronounceButton');
+
+        // 應用程式狀態變數
+        let quizData = [];
+        let currentQuestionIndex = 0;
+        let userAnswers = [];
+        const TOTAL_QUESTIONS = 30;
+
+        // 預設單字清單（當使用者沒有上傳檔案時使用）
+        const DEFAULT_WORDS = [
+            { chinese: '簡短的', english: 'brief' },
+            { chinese: '英國', english: 'britain' },
+            { chinese: '英國人', english: 'British' },
+            { chinese: '廣闊', english: 'broad' },
+            { chinese: '商業', english: 'Business' },
+            { chinese: '商人', english: 'Businessman' },
+            { chinese: '帽子', english: 'cap' },
+            { chinese: '隊長', english: 'captain' },
+            { chinese: '提', english: 'carry' },
+            { chinese: '地下室', english: 'basement' },
+            { chinese: '基本的', english: 'basic' },
+            { chinese: '基礎', english: 'basise' },
+            { chinese: '是', english: 'be' },
+            { chinese: '恭喜', english: 'congratulation' },
+            { chinese: '迷惑', english: 'Confuse' },
+            { chinese: '孔子', english: 'Confucius' },
+            { chinese: '憂慮', english: 'concern' },
+            { chinese: '對話', english: 'conversation' },
+            { chinese: '方便', english: 'convernient' },
+            { chinese: '勇氣', english: 'courage' },
+            { chinese: '否定', english: 'deny' },
+            { chinese: '繼續', english: 'continue' },
+            { chinese: '控制', english: 'control' },
+            { chinese: '縣', english: 'county' },
+            { chinese: '勇氣', english: 'courage' },
+            { chinese: '擠', english: 'Crowded' },
+            { chinese: '殘忍的', english: 'Cruel' },
+            { chinese: '蟑螂', english: 'cockroach' },
+            { chinese: '命令', english: 'command' },
+            { chinese: '改變', english: 'change' },
+            { chinese: '圖表', english: 'chart' },
+            { chinese: '追趕', english: 'chase' },
+            { chinese: '國民', english: 'citizens' },
+            { chinese: '數位', english: 'figure' },
+            { chinese: '鬥爭', english: 'fight' },
+            { chinese: '最後', english: 'finaly' },
+            { chinese: '美好的', english: 'fine' },
+            { chinese: '公司', english: 'firm' },
+            { chinese: '合身', english: 'fit' },
+            { chinese: '弗萊', english: 'flae' },
+            { chinese: '下列的', english: 'following' },
+            { chinese: '外國的', english: 'foreign' },
+            { chinese: '外國人', english: 'foreigner' },
+            { chinese: '原諒', english: 'forgive' },
+            { chinese: '獲得', english: 'gain' },
+            { chinese: '進一步', english: 'futher' },
+            { chinese: '汽油', english: 'gasoline' },
+            { chinese: '地理', english: 'Geography' },
+            { chinese: '確定', english: 'detemine' },
+            { chinese: '發展', english: 'develop' },
+            { chinese: '撥號', english: 'dial' },
+            { chinese: '字典', english: 'dictionary' },
+            { chinese: '飲食', english: 'diet' },
+            { chinese: '勤奮', english: 'diligent' },
+            { chinese: '文獻', english: 'documene' },
+            { chinese: '海豚', english: 'dolphin' },
+            { chinese: '懷疑', english: 'doubt' },
+            { chinese: '公分', english: 'Centimeters' },
+            { chinese: '世紀', english: 'century' },
+            { chinese: '舒服的', english: 'Comfortable' },
+            { chinese: '模型', english: 'Model' },
+            { chinese: '現代的', english: 'Modern' },
+            { chinese: '早晨', english: 'morning' },
+            { chinese: '指甲', english: 'nail' },
+        ];
+
+
+        // 處理開始測驗按鈕點擊
+        startButton.addEventListener('click', () => {
+            const file = excelFile.files[0];
+            
+            let allWords = [];
+            
+            if (file) {
+                // 如果有選擇檔案，則使用使用者上傳的檔案
+                uploadStatus.textContent = '正在讀取檔案並準備測驗...';
+                uploadStatus.classList.remove('text-red-500');
+
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    try {
+                        const fileContent = event.target.result;
+                        allWords = parseCSV(fileContent);
+
+                        if (allWords.length < TOTAL_QUESTIONS) {
+                            throw new Error(`CSV 檔案中至少需要 ${TOTAL_QUESTIONS} 個單字。`);
+                        }
+                        
+                        startQuiz(allWords);
+
+                    } catch (error) {
+                        console.error('Error:', error);
+                        uploadStatus.textContent = `錯誤：${error.message}`;
+                        uploadStatus.classList.add('text-red-500');
+                    }
+                };
+                reader.readAsText(file);
+            } else {
+                // 如果沒有選擇檔案，則使用預設單字清單
+                if (DEFAULT_WORDS.length < TOTAL_QUESTIONS) {
+                    uploadStatus.textContent = `預設單字數量不足，至少需要 ${TOTAL_QUESTIONS} 個。`;
+                    uploadStatus.classList.add('text-red-500');
+                    return;
+                }
+                uploadStatus.textContent = '使用預設單字清單...';
+                uploadStatus.classList.remove('text-red-500');
+                startQuiz(DEFAULT_WORDS);
+            }
+        });
+
+        function startQuiz(allWords) {
+            quizData = getRandomWords(allWords, TOTAL_QUESTIONS);
+            
+            // 隱藏上傳區塊，顯示測驗區塊
+            uploadSection.classList.add('hidden');
+            quizSection.classList.remove('hidden');
+            
+            // 初始化測驗
+            currentQuestionIndex = 0;
+            userAnswers = [];
+            updateQuizUI();
+        }
+
+        // 處理送出答案按鈕點擊
+        submitButton.addEventListener('click', () => {
+            const currentWord = quizData[currentQuestionIndex];
+            const userAnswer = userInput.value.trim().toLowerCase();
+            const correctAnswer = currentWord.english.toLowerCase();
+
+            // 儲存使用者答案和正確答案
+            userAnswers.push({
+                chinese: currentWord.chinese,
+                english: currentWord.english,
+                userAnswer: userInput.value.trim(),
+                isCorrect: userAnswer === correctAnswer
+            });
+            
+            // 進入下一題
+            currentQuestionIndex++;
+            
+            if (currentQuestionIndex < TOTAL_QUESTIONS) {
+                updateQuizUI();
+            } else {
+                showScore();
+            }
+        });
+
+        // 處理發音按鈕點擊
+        pronounceButton.addEventListener('click', () => {
+            const currentWord = quizData[currentQuestionIndex];
+            if (currentWord && currentWord.english) {
+                // 使用 Web Speech API 進行發音
+                const utterance = new SpeechSynthesisUtterance(currentWord.english);
+                utterance.lang = 'en-GB'; // 指定語言為英式英文
+                
+                // 為了避免重複點擊，發音時禁用按鈕
+                pronounceButton.disabled = true;
+                utterance.onend = () => {
+                    pronounceButton.disabled = false;
+                };
+                
+                window.speechSynthesis.speak(utterance);
+            }
+        });
+
+        // 處理輸入框按 Enter 鍵
+        userInput.addEventListener('keyup', (event) => {
+            if (event.key === 'Enter') {
+                submitButton.click();
+            }
+        });
+
+        // 更新測驗介面
+        function updateQuizUI() {
+            const currentWord = quizData[currentQuestionIndex];
+            wordToSpell.textContent = currentWord.chinese;
+            currentQuestionSpan.textContent = currentQuestionIndex + 1;
+            userInput.value = '';
+            userInput.focus();
+            
+            // 確保發音按鈕在換題時是可用的
+            pronounceButton.disabled = false;
+
+            // 更新進度條
+            const progress = ((currentQuestionIndex) / TOTAL_QUESTIONS) * 100;
+            progressBar.style.width = `${progress}%`;
+        }
+
+        // 顯示成績
+        function showScore() {
+            // 隱藏測驗區塊，顯示成績區塊
+            quizSection.classList.add('hidden');
+            scoreSection.classList.remove('hidden');
+
+            let score = 0;
+            resultsList.innerHTML = '';
+            userAnswers.forEach((item, index) => {
+                const li = document.createElement('div');
+                li.classList.add('p-3', 'rounded-lg', 'mb-2');
+                
+                if (item.isCorrect) {
+                    score++;
+                    li.classList.add('bg-green-100', 'text-green-800');
+                    li.innerHTML = `
+                        <span class="font-bold">第 ${index + 1} 題: ${item.chinese}</span><br>
+                        <span class="text-sm">正確答案: ${item.english}</span><br>
+                        <span class="text-sm">您的答案: ${item.userAnswer}</span>
+                    `;
+                } else {
+                    li.classList.add('bg-red-100', 'text-red-800');
+                    li.innerHTML = `
+                        <span class="font-bold">第 ${index + 1} 題: ${item.chinese}</span><br>
+                        <span class="text-sm">正確答案: ${item.english}</span><br>
+                        <span class="text-sm">您的答案: ${item.userAnswer}</span>
+                    `;
+                }
+                resultsList.appendChild(li);
+            });
+
+            scoreDisplay.textContent = `${score} / ${TOTAL_QUESTIONS}`;
+        }
+
+        // 重新測驗
+        restartButton.addEventListener('click', () => {
+            scoreSection.classList.add('hidden');
+            uploadSection.classList.remove('hidden');
+            excelFile.value = ''; // 清空檔案輸入框
+            uploadStatus.textContent = '';
+        });
+
+        // --- 輔助函式 ---
+
+        /**
+         * 解析 CSV 文字內容，並將其轉換為單字物件陣列。
+         * @param {string} csvText - CSV 檔案的文字內容。
+         * @returns {Array<Object>} 包含單字物件的陣列。
+         */
+        function parseCSV(csvText) {
+            const words = [];
+            const lines = csvText.split('\n').filter(line => line.trim() !== '');
+            // 跳過標題行
+            for (let i = 1; i < lines.length; i++) {
+                const parts = lines[i].split(',');
+                if (parts.length >= 2 && parts[0].trim() && parts[1].trim()) {
+                    words.push({
+                        chinese: parts[0].trim(),
+                        english: parts[1].trim()
+                    });
+                }
+            }
+            return words;
+        }
+
+        /**
+         * 從一個陣列中隨機抽取指定數量的元素。
+         * @param {Array<Object>} arr - 來源陣列。
+         * @param {number} count - 欲抽取的元素數量。
+         * @returns {Array<Object>} 隨機抽取的元素陣列。
+         */
+        function getRandomWords(arr, count) {
+            const shuffled = arr.slice();
+            let currentIndex = shuffled.length, randomIndex;
+            
+            // 使用 Fisher-Yates (Knuth) shuffle 演算法進行洗牌
+            while (currentIndex != 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [shuffled[currentIndex], shuffled[randomIndex]] = [shuffled[randomIndex], shuffled[currentIndex]];
+            }
+
+            return shuffled.slice(0, count);
+        }
+    </script>
+</body>
+</html>
